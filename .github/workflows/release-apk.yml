@@ -91,7 +91,7 @@ jobs:
 
           cp "$APK_PATH" "Onyx-Speedometer-Release.apk"
 
-          BUILD_TOOLS="$ANDROID_SDK_ROOT/build-tools/36.0.0"
+          BUILD_TOOLS="$ANDROID_SDK_ROOT/build-tools/37.0.0"
 
           "$BUILD_TOOLS/apksigner" verify \
             --verbose \
