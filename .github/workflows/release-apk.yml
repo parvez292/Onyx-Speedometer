@@ -1,3 +1,4 @@
+
 name: Build Signed Onyx Speedometer Release APK
 
 on:
@@ -12,6 +13,7 @@ permissions:
 jobs:
   release-apk:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -27,11 +29,13 @@ jobs:
         with:
           packages: "platform-tools"
 
-      - name: Install Android SDK Platform and Build Tools (API 37)
+      - name: Install Android SDK Platform and Build Tools
         run: |
           yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" || \
-            sdkmanager "platform-tools" "platforms;android-37" "build-tools;37.0.0"
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-37" \
+            "build-tools;36.0.0"
 
       - name: Validate signing secrets and decode release keystore
         env:
@@ -39,22 +43,33 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          set -e
+
           if [ -z "$KEYSTORE_BASE64" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_PASSWORD" ]; then
-            echo "ERROR: Missing one or more required secrets (KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD)."
+            echo "ERROR: Missing required GitHub Actions secrets."
             exit 1
           fi
+
           KEYSTORE_FILE="$RUNNER_TEMP/my-upload-key.jks"
+
           printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > "$KEYSTORE_FILE"
-          keytool -list -keystore "$KEYSTORE_FILE" -alias upload -storepass "$STORE_PASSWORD" > /dev/null
+
+          keytool -list \
+            -keystore "$KEYSTORE_FILE" \
+            -alias upload \
+            -storepass "$STORE_PASSWORD" > /dev/null
+
           echo "KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+
+          echo "Release keystore validated successfully."
 
       - name: Make Gradle wrapper executable
         run: chmod +x ./gradlew
 
-      - name: Run all unit and Robolectric tests
+      - name: Run unit tests
         run: ./gradlew :app:testDebugUnitTest --no-daemon
 
-      - name: Build signed release APK (R8 + Resource Shrinking)
+      - name: Build signed release APK
         env:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
@@ -62,12 +77,29 @@ jobs:
 
       - name: Verify signed APK certificate and metadata
         run: |
-          cp "app/build/outputs/apk/release/app-release.apk" "Onyx-Speedometer-Release.apk"
-          BUILD_TOOLS="$(ls -d "$ANDROID_SDK_ROOT"/build-tools/* | sort -V | tail -n 1)"
-          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "Onyx-Speedometer-Release.apk"
-          "$BUILD_TOOLS/aapt2" dump badging "Onyx-Speedometer-Release.apk" | grep -E "^(package:|sdkVersion:|targetSdkVersion:|application-label:|launchable-activity:)"
+          set -e
 
-      - name: Upload Onyx-Speedometer-Release.apk artifact
+          APK_PATH="app/build/outputs/apk/release/app-release.apk"
+
+          if [ ! -f "$APK_PATH" ]; then
+            echo "ERROR: Release APK not found."
+            exit 1
+          fi
+
+          cp "$APK_PATH" "Onyx-Speedometer-Release.apk"
+
+          BUILD_TOOLS="$ANDROID_SDK_ROOT/build-tools/36.0.0"
+
+          "$BUILD_TOOLS/apksigner" verify \
+            --verbose \
+            --print-certs \
+            "Onyx-Speedometer-Release.apk"
+
+          "$BUILD_TOOLS/aapt2" dump badging \
+            "Onyx-Speedometer-Release.apk" |
+            grep -E "^(package:|sdkVersion:|targetSdkVersion:|application-label:|launchable-activity:)"
+
+      - name: Upload release APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: Onyx-Speedometer-Release
